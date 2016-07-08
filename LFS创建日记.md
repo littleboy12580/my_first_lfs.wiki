@@ -9,4 +9,74 @@
 因为用的是livecd，直接创建分区就行。这里分了两个区，一个是大约512M的交换分区（编译的时候内存不一定够用，所以加个交换空间用来存放不常用到的数据），剩下的空间就都分给主分区。
 
 此处用到的命令：
-cfdisk：用来分区（）
+cfdisk：用来分区（因为我虚拟机装的时候选择的是ide，所以分区名字是hda1和hda2）
+
+mkswap /dev/hda1：用来将磁盘分区格式化为交换分区
+
+mkfs.xfs /dev/hda2：用来将磁盘分区格式化为Xfs格式，创建文件系统
+#3.挂载新分区
+export LFS=/mnt/lfs：选定挂载点并指定给LFS的环境变量
+
+mkdir -pv $LFS:创建挂载点
+
+mount /dev/hda2 $LFS：将LFS文件系统挂载到该挂载点
+#4.创建目录并建立用户环境
+##创建一个工作目录来解压和编译源码包
+mkdir -v $LFS/sources：创立存放源码的目录
+
+chmod -v a+wd $LFS/sources：将目录属性设为1777，任何人都可对其进行读写
+##创建工具链目录
+mkdir -v $LFS/tools
+
+ln -sv $LFS/tools / ：如果之后输出`/tools’ -> `/mnt/lfs/tools’则是正确的
+##创建lfs用户
+groupadd lfs
+
+useradd -s /bin/bash -g lfs -m -k /dev/null lfs
+其中，-s /bin/bash 指定 bash 作为 lfs 用户的默认 shell
+
+-g lfs 这个选项将 lfs 用户添加到 lfs 组
+
+-m 为 lfs 用户创建 home 目录
+
+-k /dev/null 这个参数通过修改输入位置为特殊的空设备来防止从框架目录(默认是 /etc/skel)拷贝文件
+
+passwd lfs：设置lfs的密码，此处直接回车设为空
+
+chown -v lfs $LFS/tools
+
+chown -v lfs $LFS/sources：将tools和sources目录的用户改为lfs
+
+su - lfs：登录到lfs用户
+##建立lfs用户环境
+cat > ~/.bash_profile << "EOF"
+
+exec env -i HOME=$HOME TERM=$TERM PS1='\u:\w\$ ' /bin/bash
+
+EOF：创建登录shell启动文件
+
+cat > ~/.bashrc << "EOF"
+
+set +h
+
+umask 022
+
+LFS=/mnt/lfs
+
+LC_ALL=POSIX
+
+PATH=/tools/bin:/bin:/usr/bin
+
+export LFS LC_ALL PATH
+
+EOF
+
+set +h 命令关闭 bash 的 hash 功能，通过关闭 hash 功能，当要运行程序的时候，shell 将总是搜索 PATH 里的目录，这样新工具一编译好，shell 就可以在 $LFS/tools 目录里找到，而不是执行所记忆的其它地方的旧版本程序。
+
+umask 022将用户文件创建掩码(umask)设为 022 ，使得新创建的文件和目录只有所有者可写，其他用户只能读取和运行
+
+在PATH中通过把 /tools/bin 放在 PATH 的最前面，首先查找/tools/bin下是否有需要的命令，如果没有再到/bin和/usr/bin下找，然后用/bin或/usr/bin下面的命令来帮助生成需要的命令并放在/tools/bin下，这样此消彼涨，最终可完成一个自给自足的工具链。
+
+source ~/.bash_profile：导入刚刚创建的profile文件
+#工具链的制作
+
